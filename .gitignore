@@ -1,0 +1,56 @@
+# Secrets — NEVER commit these.
+# config.yaml holds the Gmail app password; use config.example.yaml as the
+# committable template. Local runs use local config.yaml; CI builds its own
+# at job-start from config.example.yaml + the GMAIL_APP_PASSWORD secret.
+credentials.json
+config.yaml
+.env
+.env.*
+!.env.example
+
+# Generated runtime state. data/leads.db IS tracked (CI commits it back
+# between runs so dedup resumes correctly). Everything else under data/ is
+# ephemeral scraper cache, debug dumps, or user-supplied CSVs — never commit.
+data/logs/
+data/*.json
+data/*.html
+data/*.csv
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Scratch HTML dumps from debugging
+osr.html
+osr2.html
+osr_post.html
+*.html.bak
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Virtualenv
+venv/
+.venv/
+env/
+ENV/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Claude Code working state (shouldn't be in repo)
+.claude/

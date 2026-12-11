@@ -1,0 +1,183 @@
+
+email:
+  smtp_server: smtp.gmail.com
+  smtp_port: 587
+  sender_email: "exec@leverestfin.com"
+  # Leave blank — Workspace app password comes from GMAIL_APP_PASSWORD
+  # env var (local .env, or GitHub Actions repo secret).
+  app_password: ""
+  recipients:
+    - "shaikat.saha@leverestfin.com"
+    - "arunima.guha@leverestfin.com"
+    - "pawan.lohia@leverestfin.com"
+    - "utkarsh.lohia@leverestfin.com"
+    - "peu.b@leverestfin.com"
+    - "barun.thakur@leverestfin.com"
+  subject_prefix: "[Leads Agent]"
+  priority_threshold: 80
+
+login:
+  rera_username: ""
+  rera_password: ""
+
+google_sheets:
+  # Workflow writes credentials.json at job start from GOOGLE_CREDENTIALS secret.
+  credentials_file: "credentials.json"
+  spreadsheet_id: "1dfQKaEK0mctZqfnvAIiNpk40cqO4OnNaJGjR1ouSpL8"
+
+# ============================================
+# SCRAPER CONFIGURATION
+# ============================================
+scrapers:
+  enable_rera: false
+  enable_wbpcb: true
+  enable_parivesh: true
+  enable_manual: true
+  # Startup India — DISABLED by user 2026-05-26. Lead quality wasn't
+  # good for Leverest's ICP (too many tiny pre-revenue startups, not
+  # the 50-5000 cr companies we're targeting). Flip back to true if
+  # you want to re-enable.
+  enable_startup_india: false
+  # State filter for Startup India ONLY (does not affect RERA / Parivesh
+  # / WBPCB). Empty = pan-India when enabled.
+  startup_india_state: ""
+
+  # News pipeline — RSS + Groq LLM classification. Needs GROQ_API_KEY
+  # as a GitHub Actions secret. If the secret is missing, articles are
+  # saved un-classified (scraper still runs, classifier skips).
+  enable_news: true
+  news_lookback_days: 2
+  groq_model: "llama-3.3-70b-versatile"
+  news_classifier_rps: 0.5
+
+  # Parivesh Project Cost — Selenium scrapes each proposal's V3 report
+  # page for "Total Cost of the Project (in Lakhs)". ~12 sec per lead.
+  # Enabled on CI (Azure IP); keep disabled locally to avoid CloudFront
+  # rate-limiting on your home IP.
+  enable_parivesh_cost: true
+  parivesh_cost_cap_per_run: 50
+
+  # Outreach enrichment — adds Website + SPOC Email columns to each
+  # lead tab. No sending. ~5-8s per lead; 60 leads ≈ 6-8 min extra.
+  enable_outreach: true
+  outreach_max_leads_per_run: 60
+
+  # Loan-eligibility AI scoring (Phase B) — Groq scores 0-100. Adds
+  # Loan Score / Loan Reasoning / Company Type columns. Free (Groq tier).
+  enable_loan_qualifier: true
+  loan_qualifier_cap: 200
+  loan_qualifier_rps: 0.5
+
+  # CPCB — Central Pollution Control Board "Letters Issued to
+  # Industries". ~40 enforcement letters pan-India per scrape. Static
+  # HTML page, no Selenium, ~3 sec total. Set cpcb_state_filter to
+  # "West Bengal" / "Maharashtra" etc. to filter to one state; empty
+  # = pan-India.
+  enable_cpcb: true
+  cpcb_state_filter: ""
+
+  # WBPCB Public Hearings — SEPARATE from the OCMMS consent scraper
+  # above. Reads wbpcb.gov.in's upcoming + conducted public-hearing
+  # pages (company + hearing date + project). Lands in its own
+  # "Public Hearing Leads" tab. Plain JSON API, no Selenium, ~5 sec.
+  enable_wbpcb_hearing: true
+
+  manual_csv: "data/manual_leads.csv"
+
+  districts: "all"
+
+  # Schedule time (24-hour format, IST). GitHub Actions runs at this time
+  # via the cron expression in .github/workflows/daily.yml — keep them in sync.
+  run_hour: 9
+  run_minute: 0
+
+  max_retries: 3
+  retry_delay_seconds: 60
+
+  # Browser settings for Selenium
+  headless: true
+  page_load_timeout: 30
+  implicit_wait: 10
+
+# ============================================
+# LEAD SCORING & PRIORITIZATION
+# ============================================
+lead_scoring:
+  priority: "recency"
+  # Lookback window for Parivesh + WBPCB. RERA ignores this (WB-RERA has
+  # low weekly volume, a short window drops 99% of legitimate leads).
+  days_to_consider: 15
+  enrich_details: true
+  rera_enrich_cap: 500
+  min_project_cost: 5
+
+  # Hide leads scoring below this in the per-source tabs. 0 disables
+  # filtering. Score 0 (= unscored) always passes through. Recommended: 50-60.
+  loan_score_threshold: 50
+  priority_districts: []
+
+# ============================================
+# DATABASE CONFIGURATION
+# ============================================
+database:
+  path: "data/leads.db"
+
+# ============================================
+# LOGGING CONFIGURATION
+# ============================================
+logging:
+  level: "INFO"
+  file: "data/logs/lead_agent.log"
+  max_size_mb: 10
+  backup_count: 5
+
+# ============================================
+# WEST BENGAL DISTRICTS LIST
+# ============================================
+districts:
+  - code: "10001000000031"
+    name: "Alipurduar"
+  - code: "10001000000004"
+    name: "Bankura"
+  - code: "10001000000006"
+    name: "Birbhum"
+  - code: "10001000000007"
+    name: "Cooch Behar"
+  - code: "10001000000017"
+    name: "Darjeeling"
+  - code: "10001000000018"
+    name: "East Medinipur"
+  - code: "10001000000019"
+    name: "Hooghly"
+  - code: "10001000000020"
+    name: "Howrah"
+  - code: "10001000000021"
+    name: "Jalpaiguri"
+  - code: "10002000007602"
+    name: "Jhargram"
+  - code: "10001000016232"
+    name: "Kalimpong"
+  - code: "10001000000032"
+    name: "Kolkata"
+  - code: "10001000000022"
+    name: "Maldah"
+  - code: "10001000000023"
+    name: "Murshidabad"
+  - code: "10001000000024"
+    name: "Nadia"
+  - code: "10001000000025"
+    name: "North 24-Parganas"
+  - code: "10001000000026"
+    name: "North Dinajpur"
+  - code: "10002000007603"
+    name: "Paschim Bardhaman"
+  - code: "10001000000005"
+    name: "Purba Bardhaman"
+  - code: "10001000000027"
+    name: "Purulia"
+  - code: "10001000000028"
+    name: "South 24-Parganas"
+  - code: "10001000000029"
+    name: "South Dinajpur"
+  - code: "10001000000030"
+    name: "West Midnapore"

@@ -1,0 +1,125 @@
+name: Daily Lead Scrape
+
+# Runs once a day and sends an email when the work finishes.
+#
+# Schedule: 9:00 AM IST = 3:30 AM UTC (IST is UTC+5:30).
+# If you change run_hour/run_minute in config.example.yaml, update the
+# cron expression below to match.
+#
+# You can also fire a run by hand from GitHub → Actions → this workflow
+# → "Run workflow" (the workflow_dispatch trigger).
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      full_window:
+        description: "Force full 14-day lookback window (ignore incremental resume)"
+        type: boolean
+        default: false
+
+permissions:
+  # Needed to commit the updated dedup DB back to the repo so the next
+  # run resumes from the correct point.
+  contents: write
+
+concurrency:
+  # Never overlap two scrape runs — would double-write to the sheet and
+  # race on the SQLite file.
+  group: daily-scrape
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    # Full bootstrap across all 23 RERA districts + 648 WBPCB POSTs +
+    # Parivesh can take ~45-60 min on the first run; give it plenty of
+    # headroom before the runner kills us.
+    timeout-minutes: 320
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          # We push data/leads.db back in the last step — need a token
+          # with write access (GITHUB_TOKEN via permissions above).
+          persist-credentials: true
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Write credentials.json from secret
+        env:
+          GOOGLE_CREDS: ${{ secrets.GOOGLE_CREDENTIALS }}
+        # printf (not echo) preserves the private-key newlines exactly.
+        # Fails loudly if the secret is missing so we don't silently
+        # write an empty file and confuse the Google Sheets client.
+        run: |
+          if [ -z "$GOOGLE_CREDS" ]; then
+            echo "::error::GOOGLE_CREDENTIALS secret is empty. Set it in repo Settings → Secrets → Actions."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_CREDS" > credentials.json
+
+      - name: Use committed config (config.example.yaml)
+        run: cp config.example.yaml config.yaml
+
+      - name: Ensure data dir exists
+        run: mkdir -p data/logs
+
+      - name: Run scraper
+        env:
+          # Gmail app password — run_daily.py prefers this over config.yaml
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          # Groq API key — enables AI classification of news articles.
+          # If unset, news scraper still pulls headlines but skips AI
+          # categorisation (blank category columns).
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          # Force coloured / UTF-8 output so the log file is readable
+          PYTHONIOENCODING: "utf-8"
+        run: |
+          FLAGS="--run-now"
+          if [ "${{ inputs.full_window }}" = "true" ]; then
+            FLAGS="$FLAGS --full"
+          fi
+          python run_daily.py $FLAGS
+
+      - name: Persist dedup state
+        # `if: always()` — commit back whatever state we managed to build
+        # even if a scraper crashed, so the next run picks up where we left
+        # off instead of re-bootstrapping from scratch.
+        if: always()
+        run: |
+          git config user.name  "lead-gen-bot"
+          git config user.email "lead-gen-bot@users.noreply.github.com"
+          git add -f data/leads.db 2>/dev/null || true
+          if git diff --quiet --staged; then
+            echo "No dedup state changes to commit."
+          else
+            git commit -m "chore(state): update dedup DB from scheduled run [skip ci]"
+            git push
+          fi
+
+      - name: Upload logs as artifact
+        # Handy for post-mortem when the email summary isn't enough.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scrape-logs-${{ github.run_id }}
+          path: data/logs/
+          retention-days: 14
+          if-no-files-found: ignore
